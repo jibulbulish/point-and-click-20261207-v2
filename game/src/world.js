@@ -1,361 +1,256 @@
-// The world: Wren, the lighthouse, the puzzle chain and the storm clock. One scene, one
-// goal — relight the lamp before the Meridian founders. All art positions are seeded, so a
-// seed always paints the same bay; only the player's choices change what happens in it.
-import { DIALOGUE, FIELD, HOTSPOTS, ITEMS, STAND, STORM_SECONDS, WREN } from './config.js';
-import { createRandom, range, rangeF } from './random.js';
+// world.js — the game's state and its rules: the puzzle chain, the
+// inventory, the storm clock, Wren's walk, the ship, the rain and the
+// idle hints. Rendering never touches this; it only reads it.
 
-export const EVENT_CLICK = 1;
-export const EVENT_PICKUP = 2;
-export const EVENT_UNLOCK = 4;
-export const EVENT_IGNITE = 8;
-export const EVENT_WIN = 16;
-export const EVENT_LOSE = 32;
-export const EVENT_WRONG = 64;
+import {
+  BOTTOM_BAR_Y,
+  HINTS,
+  IDLE_HINT_SECONDS,
+  LINES,
+  SHIP,
+  STORM_SECONDS,
+  WREN,
+  rankFor,
+} from './config.js';
 
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_PAUSED = 'paused';
-export const SCREEN_WON = 'won';
-export const SCREEN_LOST = 'lost';
-
-/** Seconds of standing still before Wren thinks aloud about what to do next. */
-const HINT_AFTER = 24;
-/** Seconds of the climb before the lamp catches. */
-const CLIMB_SECONDS = 1.4;
-/** Seconds of beam and fanfare before the results panel opens. */
-const WIN_AFTER = 1.8;
-
-function ambient(rng) {
-  const clouds = [];
-  for (let i = 0; i < 5; i += 1) {
-    clouds.push({ x: range(rng, -100, 1280), y: range(rng, 60, 240), s: rangeF(rng, 0.7, 1.6), v: rangeF(rng, 4, 10) });
-  }
-  const gulls = [];
-  for (let i = 0; i < 3; i += 1) {
-    gulls.push({ x: range(rng, 0, 1280), y: range(rng, 90, 230), v: rangeF(rng, 26, 44), ph: rangeF(rng, 0, 6.28) });
-  }
-  const speckle = [];
-  for (let i = 0; i < 130; i += 1) {
-    speckle.push({ x: range(rng, 0, 1280), y: range(rng, 528, 596), r: rangeF(rng, 1, 3.2) });
-  }
-  const foam = [];
-  for (let i = 0; i < 46; i += 1) {
-    foam.push({ x: range(rng, 0, 1280), y: range(rng, 408, 512), l: rangeF(rng, 14, 46), ph: rangeF(rng, 0, 6.28) });
-  }
-  return { clouds, gulls, speckle, foam };
-}
-
-export function createWorld(rng) {
-  const seedAmbient = ambient(rng);
-  const state = {
-    screen: SCREEN_TITLE,
-    time: 0,
+export function createWorld(seed = 7) {
+  return {
+    seed,
+    screen: 'title', // title | play | paused | won | lost
     timeLeft: STORM_SECONDS,
     elapsed: 0,
     clicks: 0,
+    // Puzzle flags, in the order the player earns them.
     keyTaken: false,
     oilTaken: false,
     doorOpen: false,
     lampLit: false,
     inventory: [],
     selected: null,
-    dialogue: DIALOGUE.start,
-    banner: null,
-    bannerT: 0,
-    hintT: 0,
-    wren: { x: WREN.startX, targetX: WREN.startX, walking: false, facing: -1, bob: 0 },
-    pending: null,
-    climbing: false,
-    climbT: 0,
-    winT: 0,
-    ship: { x: 1020, y: 428, away: false },
-    beamAngle: -0.6,
-    rain: 0,
-    best: 0,
-    ...seedAmbient,
+    dialogue: LINES.intro,
+    poolIndex: 0,
+    // Wren's walk: she heads for (targetX, targetY) at WREN.speed.
+    wren: { x: WREN.startX, y: WREN.startY, targetX: WREN.startX, targetY: WREN.startY, facing: 1, bob: 0 },
+    // The climb up the tower wall, 0..1, once the lamp catches.
+    climbing: 0,
+    climbDone: false,
+    // The ship's drift toward the rocks; turned when the lamp lights.
+    shipX: SHIP.startX,
+    shipTurned: false,
+    // Ambient sim: clouds, gulls, waves and rain all read the clock.
+    ambient: { t: 0, gulls: [], clouds: [], waves: [], rain: [] },
+    idleFor: 0,
+    wonAt: null,
+    banner: null, // short-lived banner text over the scene
+    bannerFor: 0,
   };
+}
 
-  function reset() {
-    const fresh = ambient(createRandom(7));
-    Object.assign(state, {
-      screen: SCREEN_TITLE,
-      time: 0,
-      timeLeft: STORM_SECONDS,
-      elapsed: 0,
-      clicks: 0,
-      keyTaken: false,
-      oilTaken: false,
-      doorOpen: false,
-      lampLit: false,
-      inventory: [],
-      selected: null,
-      dialogue: DIALOGUE.start,
-      banner: null,
-      bannerT: 0,
-      hintT: 0,
-      wren: { x: WREN.startX, targetX: WREN.startX, walking: false, facing: -1, bob: 0 },
-      pending: null,
-      climbing: false,
-      climbT: 0,
-      winT: 0,
-      ship: { x: 1020, y: 428, away: false },
-      beamAngle: -0.6,
-      rain: 0,
-    }, fresh);
-  }
+// --- starting, pausing, restarting -------------------------------------
 
-  function say(line) {
-    state.dialogue = line;
-    state.hintT = 0;
-  }
+export function startPlay(world) {
+  world.screen = 'play';
+  world.dialogue = LINES.intro;
+  world.idleFor = 0;
+}
 
-  function showBanner(text) {
-    state.banner = text;
-    state.bannerT = 0;
-  }
+export function togglePause(world) {
+  if (world.screen === 'play') world.screen = 'paused';
+  else if (world.screen === 'paused') world.screen = 'play';
+}
 
-  function walkTo(x, pendingId) {
-    state.wren.targetX = Math.max(90, Math.min(1180, x));
-    state.wren.walking = true;
-    state.wren.facing = state.wren.targetX >= state.wren.x ? 1 : -1;
-    state.pending = pendingId;
-  }
+export function restart(world) {
+  const fresh = createWorld(world.seed);
+  // Keep the seed so a restarted game looks the same.
+  Object.assign(world, fresh);
+  world.screen = 'play';
+  world.dialogue = LINES.intro;
+}
 
-  function act(id) {
-    if (id === 'boat') {
-      if (!state.keyTaken) {
-        state.keyTaken = true;
-        state.inventory.push('key');
-        say(DIALOGUE.boat);
-        showBanner('Brass key!');
-        return EVENT_PICKUP;
-      }
-      say(DIALOGUE.boatDone);
-      return EVENT_CLICK;
-    }
-    if (id === 'oil') {
-      if (!state.oilTaken) {
-        state.oilTaken = true;
-        state.inventory.push('oil');
-        say(DIALOGUE.oil);
-        showBanner('Oil can!');
-        return EVENT_PICKUP;
-      }
-      return EVENT_CLICK;
-    }
-    if (id === 'door') {
-      if (!state.keyTaken) {
-        say(DIALOGUE.doorLocked);
-        return EVENT_WRONG;
-      }
-      if (!state.doorOpen) {
-        state.doorOpen = true;
-        state.selected = null;
-        say(DIALOGUE.doorOpen);
-        showBanner('Unlocked!');
-        return EVENT_UNLOCK;
-      }
-      say(DIALOGUE.doorOpenAgain);
-      return EVENT_CLICK;
-    }
-    if (id === 'lamp') {
-      if (!state.doorOpen) {
-        say(DIALOGUE.lampHigh);
-        return EVENT_WRONG;
-      }
-      if (!state.oilTaken) {
-        say(DIALOGUE.lampDry);
-        return EVENT_WRONG;
-      }
-      if (!state.lampLit) {
-        state.climbing = true;
-        state.climbT = 0;
-        state.selected = null;
-        say(DIALOGUE.lampLit);
-        return EVENT_IGNITE;
-      }
-      say(DIALOGUE.hintLamp);
-      return EVENT_CLICK;
-    }
-    if (id === 'pool') {
-      say(DIALOGUE.pool);
-      return EVENT_CLICK;
-    }
-    return 0;
-  }
+// --- inventory -----------------------------------------------------------
 
-  /** A hotspot is shown (ring + label) while it can still do something. */
-  function hotspotVisible(h) {
-    if (h.id === 'boat') return !state.keyTaken;
-    if (h.id === 'oil') return !state.oilTaken;
-    if (h.id === 'door') return !state.doorOpen;
-    if (h.id === 'lamp') return !state.lampLit;
-    return true; // The tide pool is always worth a look.
-  }
+export function hasItem(world, id) {
+  return world.inventory.includes(id);
+}
 
-  function hotspotAt(x, y) {
-    for (const h of HOTSPOTS) {
-      if (!hotspotVisible(h)) continue;
-      const dx = x - h.x;
-      const dy = y - h.y;
-      if (dx * dx + dy * dy <= (h.r + 14) * (h.r + 14)) return h;
-    }
-    return null;
-  }
+export function selectItem(world, id) {
+  if (!hasItem(world, id)) return false;
+  world.selected = world.selected === id ? null : id;
+  return true;
+}
 
-  /** Click the scene at logical (x, y): walk, pick up, unlock or light. */
-  function clickScene(x, y) {
-    if (state.screen !== SCREEN_PLAY || state.climbing) return 0;
-    state.clicks += 1;
-    const hot = hotspotAt(x, y);
-    if (hot) {
-      // A selected item that does not belong here is a wrong use, not a walk.
-      if (state.selected === 'key' && hot.id !== 'door') {
-        say(DIALOGUE.wrongUse);
-        state.selected = null;
-        return EVENT_WRONG;
-      }
-      if (state.selected === 'oil' && hot.id !== 'lamp') {
-        say(DIALOGUE.wrongUse);
-        state.selected = null;
-        return EVENT_WRONG;
-      }
-      walkTo(STAND[hot.id], hot.id);
-      // Already standing there: act at once.
-      if (Math.abs(state.wren.x - STAND[hot.id]) < 4) {
-        state.wren.walking = false;
-        state.pending = null;
-        return act(hot.id);
-      }
-      return EVENT_CLICK;
-    }
-    // Empty ground: Wren strolls there.
-    walkTo(x, null);
-    return EVENT_CLICK;
-  }
+// --- the puzzle chain ----------------------------------------------------
 
-  /** Click an inventory slot (0 or 1): select or deselect that object. */
-  function clickInventory(index) {
-    if (state.screen !== SCREEN_PLAY) return 0;
-    const item = ITEMS[index];
-    if (!item || !state.inventory.includes(item.id)) return 0;
-    state.clicks += 1;
-    state.selected = state.selected === item.id ? null : item.id;
-    return EVENT_CLICK;
-  }
-
-  function startGame() {
-    reset();
-    state.screen = SCREEN_PLAY;
-  }
-
-  function step(dt) {
-    state.time += dt;
-    if (state.banner) {
-      state.bannerT += dt;
-      if (state.bannerT > 2.2) state.banner = null;
-    }
-    for (const c of state.clouds) {
-      c.x += c.v * dt;
-      if (c.x > 1400) c.x = -260;
-    }
-    for (const g of state.gulls) {
-      g.x += g.v * dt;
-      if (g.x > 1340) {
-        g.x = -60;
-        g.y = 90 + ((g.y * 7 + 53) % 140);
-      }
-    }
-    // The Meridian creeps toward the rocks; once lit she turns away.
-    if (!state.lampLit) state.ship.x -= 3.2 * dt;
-    else {
-      state.ship.x += 26 * dt;
-      state.ship.y -= 6 * dt;
-    }
-    // Rain thickens as the storm clock runs down.
-    const frac = state.timeLeft / STORM_SECONDS;
-    state.rain = state.lampLit ? 0 : Math.max(0, Math.min(0.85, (0.55 - frac) * 1.6));
-    if (state.lampLit) state.beamAngle += dt * 0.45;
-
-    if (state.screen === SCREEN_TITLE) return;
-    if (state.screen !== SCREEN_PLAY) return;
-
-    state.timeLeft -= dt;
-    state.elapsed += dt;
-    state.hintT += dt;
-    if (state.hintT > HINT_AFTER) {
-      state.hintT = 0;
-      if (!state.keyTaken) say(DIALOGUE.hintBoat);
-      else if (!state.oilTaken) say(DIALOGUE.hintOil);
-      else if (!state.doorOpen) say(DIALOGUE.hintDoor);
-      else if (!state.lampLit) say(DIALOGUE.hintLamp);
-    }
-
-    const w = state.wren;
-    if (w.walking) {
-      const dir = Math.sign(w.targetX - w.x);
-      w.x += dir * WREN.speed * dt;
-      w.bob += dt * 11;
-      if ((dir > 0 && w.x >= w.targetX) || (dir < 0 && w.x <= w.targetX)) {
-        w.x = w.targetX;
-        w.walking = false;
-        w.bob = 0;
-      }
-    }
-
-    if (!w.walking && state.pending) {
-      const id = state.pending;
-      state.pending = null;
-      const ev = act(id);
-      if (ev) pendingEvent |= ev;
-      return;
-    }
-
-    if (state.climbing) {
-      state.climbT += dt;
-      if (state.climbT >= CLIMB_SECONDS) {
-        state.climbing = false;
-        state.lampLit = true;
-        showBanner('The lamp is lit!');
-        say(DIALOGUE.won);
-        pendingEvent |= EVENT_WIN;
-      }
-      return;
-    }
-
-    if (state.lampLit) {
-      state.winT += dt;
-      if (state.winT >= WIN_AFTER) {
-        state.screen = SCREEN_WON;
-        if (state.best === 0 || state.elapsed < state.best) state.best = Math.round(state.elapsed);
-      }
-      return;
-    }
-
-    if (state.timeLeft <= 0) {
-      state.timeLeft = 0;
-      state.screen = SCREEN_LOST;
-      pendingEvent |= EVENT_LOSE;
-    }
-  }
-
-  let pendingEvent = 0;
-  function takeEvents() {
-    const ev = pendingEvent;
-    pendingEvent = 0;
-    return ev;
-  }
-
-  return {
-    state,
-    reset,
-    startGame,
-    step,
-    takeEvents,
-    clickScene,
-    clickInventory,
-    hotspotAt,
-    hotspotVisible,
-    setBest(v) { state.best = v; },
+// What happens when the player clicks a hotspot. Returns nothing; it sets
+// dialogue, inventory and flags, and plays its sound through `sfx` when given.
+export function useHotspot(world, id, sfx) {
+  const say = (line) => {
+    world.dialogue = line;
   };
+  const chime = () => sfx && sfx('pickup');
+  switch (id) {
+    case 'boat': {
+      if (!world.keyTaken) {
+        world.keyTaken = true;
+        world.inventory.push('key');
+        say(LINES.takeKey);
+        chime();
+      } else {
+        say(LINES.boatEmpty);
+      }
+      break;
+    }
+    case 'oil': {
+      if (!world.oilTaken) {
+        world.oilTaken = true;
+        world.inventory.push('oil');
+        say(LINES.takeOil);
+        chime();
+      } else {
+        say(LINES.oilEmpty);
+      }
+      break;
+    }
+    case 'door': {
+      if (world.doorOpen) {
+        say(LINES.doorAlreadyOpen);
+      } else if (!hasItem(world, 'key')) {
+        say(LINES.doorLocked);
+        sfx && sfx('refuse');
+      } else if (world.selected === 'oil') {
+        say(LINES.doorWrongItem);
+        sfx && sfx('refuse');
+      } else {
+        world.doorOpen = true;
+        world.selected = null;
+        say(LINES.doorOpen);
+        sfx && sfx('unlock');
+      }
+      break;
+    }
+    case 'lamp': {
+      if (!world.doorOpen) {
+        say(LINES.lampTooHigh);
+        sfx && sfx('refuse');
+      } else if (!hasItem(world, 'oil')) {
+        say(LINES.lampDry);
+        sfx && sfx('refuse');
+      } else {
+        world.lampLit = true;
+        world.shipTurned = true;
+        world.climbing = 0.0001; // the climb begins
+        say(LINES.lampLight);
+        sfx && sfx('lamp');
+      }
+      break;
+    }
+    case 'pool': {
+      say(LINES.pool[world.poolIndex % LINES.pool.length]);
+      world.poolIndex += 1;
+      sfx && sfx('blip');
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+// Clicking open ground sends Wren walking there.
+export function walkTo(world, x, y) {
+  const w = world.wren;
+  w.targetX = Math.max(WREN.minX, Math.min(WREN.maxX, x));
+  w.targetY = Math.max(WREN.minY, Math.min(WREN.maxY, y));
+  if (Math.abs(w.targetX - w.x) > 4) w.facing = w.targetX >= w.x ? 1 : -1;
+  world.idleFor = 0;
+}
+
+// --- the tick ------------------------------------------------------------
+
+// Advance the world by dt seconds. Only runs while the screen is 'play'.
+export function tick(world, dt) {
+  if (world.screen !== 'play') return;
+  world.elapsed += dt;
+  world.ambient.t += dt;
+
+  // The storm clock runs down; at zero the Meridian is lost.
+  if (!world.lampLit) {
+    world.timeLeft -= dt;
+    if (world.timeLeft <= 0) {
+      world.timeLeft = 0;
+      world.screen = 'lost';
+      world.dialogue = LINES.lose;
+      return;
+    }
+  }
+
+  // Wren walks toward her target, bobbing as she goes.
+  const w = world.wren;
+  const dx = w.targetX - w.x;
+  const dy = w.targetY - w.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > 3) {
+    const step = Math.min(dist, WREN.speed * dt);
+    w.x += (dx / dist) * step;
+    w.y += (dy / dist) * step;
+    w.bob += dt * 11;
+    world.idleFor = 0;
+  } else {
+    w.bob = 0;
+    world.idleFor += dt;
+    // Idle too long and Wren thinks aloud, pointing at the next step.
+    if (world.idleFor > IDLE_HINT_SECONDS) {
+      world.idleFor = 0;
+      world.dialogue = nextHint(world);
+    }
+  }
+
+  // The Meridian creeps toward the rocks until the lamp turns her away.
+  if (!world.shipTurned) {
+    world.shipX = Math.min(SHIP.rocksX, world.shipX + SHIP.speed * dt);
+  } else {
+    world.shipX = Math.max(SHIP.startX - 260, world.shipX - SHIP.speed * 4 * dt);
+  }
+
+  // The climb: Wren rises up the tower wall, then the win screen lands.
+  if (world.climbing > 0 && !world.climbDone) {
+    world.climbing = Math.min(1, world.climbing + dt / 2.6);
+    if (world.climbing >= 1) {
+      world.climbDone = true;
+      world.screen = 'won';
+      world.wonAt = world.elapsed;
+      world.dialogue = LINES.win;
+    }
+  }
+
+  if (world.bannerFor > 0) {
+    world.bannerFor -= dt;
+    if (world.bannerFor <= 0) world.banner = null;
+  }
+}
+
+export function nextHint(world) {
+  if (!world.keyTaken) return HINTS.needKey;
+  if (!world.oilTaken) return HINTS.needOil;
+  if (!world.doorOpen) return HINTS.needDoor;
+  return HINTS.needLamp;
+}
+
+// Rain thickens as the storm clock runs down: 0 at full time, 1 at zero.
+export function rainLevel(world) {
+  return Math.max(0, Math.min(1, 1 - world.timeLeft / STORM_SECONDS));
+}
+
+export function rank(world) {
+  return rankFor(Math.round(world.timeLeft));
+}
+
+export function clockText(world) {
+  const total = Math.max(0, Math.ceil(world.timeLeft));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export function playSeconds(world) {
+  return Math.round(world.elapsed);
 }
