@@ -1,6 +1,8 @@
-// A tiny seeded random generator (mulberry32), so the ambient scene — gulls, clouds,
-// wave speckle — is the same for a seed, and the screenshots are reproducible.
-export function createRandom(seed) {
+// random.js — a tiny seeded generator (mulberry32) so the bay's clouds,
+// gulls, waves and rain look the same on every run with the same seed.
+// Screenshots pass ?seed=7; live play seeds from the clock.
+
+export function mulberry32(seed) {
   let a = seed >>> 0;
   return function next() {
     a |= 0;
@@ -11,12 +13,12 @@ export function createRandom(seed) {
   };
 }
 
-/** An integer in [min, max] from a `next` function. */
-export function range(next, min, max) {
-  return min + Math.floor(next() * (max - min + 1));
+// A small helper: pick one item from an array with a generator.
+export function pick(rng, items) {
+  return items[Math.floor(rng() * items.length)];
 }
 
-/** A float in [min, max) from a `next` function. */
-export function rangeF(next, min, max) {
-  return min + next() * (max - min);
+// A value in [min, max) from a generator.
+export function range(rng, min, max) {
+  return min + rng() * (max - min);
 }

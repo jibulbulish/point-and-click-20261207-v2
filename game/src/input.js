@@ -1,76 +1,71 @@
-// Pointer and keyboard input, translated into logical 1280x720 coordinates and actions.
-// Clicks on the canvas become scene clicks; clicks on the inventory strip become item
-// picks; Tab cycles the visible hotspots and Enter uses the focused one.
-import { FIELD, HOTSPOTS, ITEMS } from './config.js';
+// input.js — pointer and keyboard routing. The canvas is 1280x720 and
+// drawn 1:1, so client coordinates map straight onto game coordinates
+// once the canvas's bounding box is subtracted.
+// Mouse first; Tab cycles hotspots, Enter uses the focused one, 1/2 pick
+// inventory, P/Esc pauses, R restarts, M mutes.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
-export const ACTION_RESTART = 4;
-export const ACTION_MUTE = 8;
-export const ACTION_TAB = 16;
+import { HOTSPOTS, INVENTORY } from './config.js';
 
-export function createInput(canvas, world) {
-  let actions = 0;
-  let click = null;
-  let hover = { x: -1, y: -1 };
-  let focusIndex = -1;
-
-  function toLogical(event) {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * FIELD.width,
-      y: ((event.clientY - rect.top) / rect.height) * FIELD.height,
-    };
-  }
-
-  canvas.addEventListener('pointermove', (event) => {
-    hover = toLogical(event);
-  });
-
-  canvas.addEventListener('pointerdown', (event) => {
-    const p = toLogical(event);
-    click = p;
-  });
-
-  window.addEventListener('keydown', (event) => {
-    if (event.repeat) return;
-    const key = event.key;
-    if (key === ' ' || key === 'Enter') {
-      actions |= ACTION_CONFIRM;
-      event.preventDefault();
-    } else if (key === 'p' || key === 'P' || key === 'Escape') actions |= ACTION_PAUSE;
-    else if (key === 'r' || key === 'R') actions |= ACTION_RESTART;
-    else if (key === 'm' || key === 'M') actions |= ACTION_MUTE;
-    else if (key === 'Tab') {
-      actions |= ACTION_TAB;
-      event.preventDefault();
-    } else if (key === '1' || key === '2') {
-      world.clickInventory(Number(key) - 1);
-    }
-  });
-
-  function takeActions() {
-    const taken = actions;
-    actions = 0;
-    return taken;
-  }
-
-  function takeClick() {
-    const taken = click;
-    click = null;
-    return taken;
-  }
-
-  /** The next visible hotspot in Tab order (cycles boat, oil, door, lamp). */
-  function nextHotspot() {
-    const state = world.state;
-    const visible = HOTSPOTS.filter((h) => world.hotspotVisible(h));
-    if (visible.length === 0) return null;
-    focusIndex = (focusIndex + 1) % visible.length;
-    return visible[focusIndex];
-  }
-
-  return { takeActions, takeClick, nextHotspot, hover };
+function pointInRect(x, y, r) {
+  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
-export { ITEMS };
+export function hotspotAt(x, y) {
+  for (const h of HOTSPOTS) {
+    const d = Math.hypot(x - h.x, y - h.y);
+    if (d <= h.r + 14) return h;
+  }
+  return null;
+}
+
+export function inventorySlotAt(x, y) {
+  for (const slot of INVENTORY) {
+    if (pointInRect(x, y, slot)) return slot;
+  }
+  return null;
+}
+
+// Wire the canvas and the keyboard to the callbacks the game provides.
+// Callbacks: onTitleClick, onHotspot(id), onGround(x, y),
+// onInventory(id), onPause(), onRestart(), onMute(), onFocusHotspot(id).
+export function bindInput(canvas, cb) {
+  let focused = -1; // index into HOTSPOTS, -1 means none
+
+  function canvasPoint(ev) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+  }
+
+  canvas.addEventListener('pointerdown', (ev) => {
+    const { x, y } = canvasPoint(ev);
+    cb.onPointer(x, y);
+  });
+
+  window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Tab') {
+      ev.preventDefault();
+      focused = (focused + 1) % HOTSPOTS.length;
+      cb.onFocusHotspot(HOTSPOTS[focused].id);
+      return;
+    }
+    if (ev.key === 'Enter') {
+      if (focused >= 0) cb.onHotspot(HOTSPOTS[focused].id);
+      return;
+    }
+    const k = ev.key.toLowerCase();
+    if (k === 'p' || k === 'escape') cb.onPause();
+    else if (k === 'r') cb.onRestart();
+    else if (k === 'm') cb.onMute();
+    else if (k === '1') cb.onInventory('key');
+    else if (k === '2') cb.onInventory('oil');
+  });
+
+  return {
+    focusedHotspot() {
+      return focused >= 0 ? HOTSPOTS[focused] : null;
+    },
+    clearFocus() {
+      focused = -1;
+    },
+  };
+}

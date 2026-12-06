@@ -1,203 +1,153 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed 1/60 s
-// steps (several in a slow frame, none in a fast one), and the renderer paints what is
-// there. The game moves between five screens: title, play, paused, won and lost.
-//
-// ?seed=N fixes the ambient scene. ?shot=start|play|puzzle|end (with &seed=N) stages
-// that scene instead of running the loop, paints it twice and sets window.__shotReady
-// for a screenshot.
-import { BEST_KEY, STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createWorld, EVENT_IGNITE, EVENT_LOSE, EVENT_PICKUP, EVENT_UNLOCK, EVENT_WIN, EVENT_WRONG } from './world.js';
-import { ACTION_CONFIRM, ACTION_MUTE, ACTION_PAUSE, ACTION_RESTART, ACTION_TAB, createInput } from './input.js';
-import { createRenderer, SCREEN_LOST, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WON } from './render.js';
-import { createAudio } from './audio.js';
-import { stageShot } from './shots.js';
+// main.js — the boot: build the world, run the fixed-step loop, route
+// clicks and keys, and expose the handle the play-test reads.
+// Wren & the Lantern of Lowtide — click to walk, click to use, light the lamp.
 
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped. */
-const MAX_FRAME = 0.25;
-/** The strip at the bottom of the screen is the inventory (y in logical pixels). */
-const INVENTORY_TOP = 660;
+import { CANVAS_H, CANVAS_W } from './config.js';
+import { audio } from './audio.js';
+import { bindInput, hotspotAt, inventorySlotAt } from './input.js';
+import { draw } from './render.js';
+import { applyShot } from './shots.js';
+import { TOP_BAR_H, BOTTOM_BAR_Y } from './config.js';
+import {
+  createWorld,
+  restart,
+  selectItem,
+  startPlay,
+  tick,
+  togglePause,
+  useHotspot,
+  walkTo,
+} from './world.js';
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+const params = new URLSearchParams(location.search);
+const seed = Number(params.get('seed') || '7') || 7;
+const shotName = params.get('shot');
 
 const canvas = document.getElementById('game');
-const status = document.getElementById('status');
-const world = createWorld(createRandom(seed));
-const renderer = createRenderer(canvas);
-const audio = createAudio();
+canvas.width = CANVAS_W;
+canvas.height = CANVAS_H;
+const ctx = canvas.getContext('2d');
 
-// A read-only handle for automated play-tests (screenshots and the harness never
-// need it): the live world state, so a test can assert the puzzle chain end to end.
-window.__game = { state: world.state, version: 1 };
+const world = createWorld(seed);
+window.__game = { state: world, appScreen: () => world.screen };
 
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveBest(value) {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(value));
-  } catch {
-    // Storage can be off (private windows): the best time then lasts this visit only.
-  }
-}
-
-function runShot(name) {
-  const scene = stageShot(name, world);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
-}
-
-function runGame() {
-  const input = createInput(canvas, world);
-  let screen = SCREEN_TITLE;
-  // The play-test handle also reports the app-level screen (title/play/paused/won/lost).
-  window.__game.appScreen = () => screen;
-  let best = readBest();
-  let accumulator = 0;
-  let last = performance.now();
-
-  function announce(message) {
-    status.textContent = message;
-  }
-
-  function startGame() {
-    world.startGame();
-    screen = SCREEN_PLAY;
-    announce('Playing. Light the lamp before the storm clock runs out.');
-  }
-
-  function playEvent(ev) {
-    if (ev & EVENT_PICKUP) audio.pickup();
-    if (ev & EVENT_UNLOCK) audio.unlockSound();
-    if (ev & EVENT_IGNITE) audio.ignite();
-    if (ev & EVENT_WIN) {
-      audio.win();
-      if (world.state.best > 0 && world.state.best < best) {
-        best = world.state.best;
-        saveBest(best);
-      }
-    }
-    if (ev & EVENT_LOSE) audio.lose();
-    if (ev & EVENT_WRONG) audio.wrong();
-  }
-
-  function handleActions() {
-    const actions = input.takeActions();
-    if (actions & ACTION_MUTE) {
-      const muted = audio.toggleMute();
-      announce(muted ? 'Muted.' : 'Sound on.');
-    }
-    if (actions & ACTION_RESTART && (screen === SCREEN_WON || screen === SCREEN_LOST)) {
-      startGame();
-      return;
-    }
-    if (actions & ACTION_CONFIRM) {
-      if (screen === SCREEN_TITLE) startGame();
-      else if (screen === SCREEN_PAUSED) {
-        screen = SCREEN_PLAY;
-        announce('Playing.');
-      }
-      return;
-    }
-    if (actions & ACTION_PAUSE) {
-      if (screen === SCREEN_PLAY) {
-        screen = SCREEN_PAUSED;
-        announce('Paused.');
-      } else if (screen === SCREEN_PAUSED) {
-        screen = SCREEN_PLAY;
-        announce('Playing.');
-      }
-      return;
-    }
-    if (actions & ACTION_TAB && screen === SCREEN_PLAY) {
-      const hot = input.nextHotspot();
-      if (hot) announce(`Hotspot: ${hot.label}. Press Enter to use it.`);
-    }
-  }
-
-  function handleClick() {
-    const click = input.takeClick();
-    if (!click) return;
-    audio.unlock();
-    if (screen === SCREEN_TITLE) {
-      startGame();
-      return;
-    }
-    if (screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      announce('Playing.');
-      return;
-    }
-    if (screen !== SCREEN_PLAY) {
-      if (screen === SCREEN_WON || screen === SCREEN_LOST) startGame();
-      return;
-    }
-    audio.click();
-    if (click.y >= INVENTORY_TOP) {
-      // Inventory strip: slots are 52x44 at x 130 and 194.
-      const slot = click.x >= 130 && click.x < 182 ? 0 : click.x >= 194 && click.x < 246 ? 1 : -1;
-      if (slot >= 0) world.clickInventory(slot);
-      return;
-    }
-    world.clickScene(click.x, click.y);
-  }
-
-  function step() {
-    if (screen === SCREEN_TITLE) {
-      world.step(STEP);
-      return;
-    }
-    if (screen === SCREEN_PAUSED) return;
-    world.step(STEP);
-    const ev = world.takeEvents();
-    if (ev) playEvent(ev);
-    if (world.state.screen === SCREEN_WON) {
-      screen = SCREEN_WON;
-      announce(`The light is lit. The Meridian is safe. ${Math.round(world.state.elapsed)} seconds.`);
-    } else if (world.state.screen === SCREEN_LOST) {
-      screen = SCREEN_LOST;
-      announce('Too late. The Meridian struck the rocks.');
-    }
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    handleActions();
-    handleClick();
-    while (accumulator >= STEP) {
-      step();
-      accumulator -= STEP;
-    }
-    renderer.draw(world.state, screen, best);
-  }
-
-  // Leaving the tab pauses a running game rather than letting the storm run unseen.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    }
+if (shotName) {
+  applyShot(world, shotName);
+  // A shot poses the world and then sits still for the capture.
+  window.__shotReady = true;
+} else {
+  window.__shotReady = false;
+  // The flag flips once the first frame is painted.
+  requestAnimationFrame(() => {
+    window.__shotReady = true;
   });
+}
 
-  announce('Wren and the Lantern of Lowtide. Click or press Space to start.');
+function sfx(name) {
+  audio.play(name);
+}
+
+function onPointer(x, y) {
+  audio.unlock();
+  if (world.screen === 'title') {
+    world.clicks += 1;
+    startPlay(world);
+    sfx('blip');
+    return;
+  }
+  if (world.screen === 'won' || world.screen === 'lost') {
+    // A click on an end screen restarts, but only below the panel.
+    if (y > 540) {
+      world.clicks += 1;
+      restart(world);
+      sfx('blip');
+    }
+    return;
+  }
+  if (world.screen !== 'play') return;
+  world.clicks += 1;
+
+  // Inventory first: a click on a slot selects that object.
+  const slot = inventorySlotAt(x, y);
+  if (slot) {
+    if (selectItem(world, slot.id)) sfx('blip');
+    return;
+  }
+  // Hotspots next.
+  const hot = hotspotAt(x, y);
+  if (hot) {
+    useHotspot(world, hot.id, sfx);
+    input.clearFocus();
+    return;
+  }
+  // Open ground: walk there. Clicks on the bars do nothing.
+  if (y > TOP_BAR_H && y < BOTTOM_BAR_Y) {
+    walkTo(world, x, y);
+    sfx('step');
+  }
+}
+
+const input = bindInput(canvas, {
+  onPointer,
+  onHotspot(id) {
+    audio.unlock();
+    if (world.screen !== 'play') return;
+    world.clicks += 1;
+    useHotspot(world, id, sfx);
+  },
+  onInventory(id) {
+    audio.unlock();
+    if (world.screen !== 'play') return;
+    if (selectItem(world, id)) sfx('blip');
+  },
+  onPause() {
+    audio.unlock();
+    if (world.screen === 'play' || world.screen === 'paused') togglePause(world);
+  },
+  onRestart() {
+    audio.unlock();
+    if (world.screen !== 'title') restart(world);
+  },
+  onMute() {
+    audio.unlock();
+    const muted = audio.toggleMute();
+    world.banner = muted ? 'Sound off — M to turn it back on' : 'Sound on';
+    world.bannerFor = 2;
+  },
+  onFocusHotspot() {
+    // The focused ring is drawn by render; nothing else to do.
+  },
+});
+
+// Fixed-step loop: the world advances in 1/60 slices, the frame paints
+// whatever the world holds. Shot mode renders once and stops ticking.
+let last = performance.now();
+let acc = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (!shotName) {
+    acc += dt;
+    while (acc >= 1 / 60) {
+      tick(world, 1 / 60);
+      acc -= 1 / 60;
+    }
+  } else {
+    // Shots still want the sea and clouds to breathe a little.
+    world.ambient.t += dt;
+  }
+  const focused = input.focusedHotspot();
+  draw(ctx, world, { focusedId: focused ? focused.id : null });
   requestAnimationFrame(frame);
 }
+requestAnimationFrame(frame);
 
-if (shot) runShot(shot);
-else runGame();
+// The win fanfare plays the moment the lamp catches.
+let fanfarePlayed = false;
+setInterval(() => {
+  if (world.lampLit && !fanfarePlayed) {
+    fanfarePlayed = true;
+    sfx('win');
+  }
+  if (!world.lampLit) fanfarePlayed = false;
+}, 200);

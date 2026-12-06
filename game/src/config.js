@@ -1,101 +1,186 @@
-// Wren & the Lantern of Lowtide — every tuning number, colour and line in one place.
-// The scene is a fixed 1280x720 logical area; the renderer scales it to the window, so no
-// rule below depends on the screen size. The painted scene lives between the top bar (44px)
-// and the dialogue bar (600px); the inventory strip is the bottom 60px.
-export const FIELD = { width: 1280, height: 720, groundY: 592, horizonY: 400, seaTop: 400, seaBottom: 520 };
+// config.js — every number the game tunes by: canvas size, colours, hotspot
+// geometry, dialogue lines, the storm clock and the win ranks.
+// Wren & the Lantern of Lowtide — a dusk bay, one lighthouse, one lamp to light.
 
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
-export const STEP = 1 / 60;
+export const CANVAS_W = 1280;
+export const CANVAS_H = 720;
 
-/** Seconds on the storm clock: the ship Meridian founders when it runs out. */
+// The storm gives Wren eight minutes. The chain takes a first-time player
+// about two, so the clock is pressure, not a wall.
 export const STORM_SECONDS = 480;
 
-export const WREN = { speed: 150, startX: 700, height: 74 };
+// Layout bands: top bar, the painted scene, the bottom bar.
+export const TOP_BAR_H = 40;
+export const BOTTOM_BAR_Y = 656;
+export const SCENE_BOTTOM = 656;
 
-/** Where Wren stands to use each hotspot. */
-export const STAND = { boat: 600, oil: 480, door: 828, lamp: 828, pool: 380 };
-
-/** Hotspots: id, centre, radius, label, and the chip's anchor (label above the ring). */
-export const HOTSPOTS = [
-  { id: 'boat', x: 655, y: 548, r: 52, label: 'Old rowboat' },
-  { id: 'oil', x: 470, y: 522, r: 38, label: 'Oil can' },
-  { id: 'door', x: 905, y: 566, r: 52, label: 'Lighthouse door' },
-  { id: 'lamp', x: 905, y: 128, r: 52, label: 'The lamp' },
-  { id: 'pool', x: 300, y: 566, r: 40, label: 'Tide pool' },
-];
-
-/** Inventory items, in strip order. */
-export const ITEMS = [
-  { id: 'key', name: 'Brass key' },
-  { id: 'oil', name: 'Oil can' },
-];
-
-export const DIALOGUE = {
-  start: 'Wren: The lamp’s gone dark — and the Meridian’s due before the storm.',
-  boat: 'Wren: Under the thwart — the spare key! The keeper always hid it here.',
-  boatDone: 'Wren: Nothing left but old rope and rainwater.',
-  oil: 'Wren: A full can of lamp oil. Heavy — and exactly what I need.',
-  doorLocked: 'Wren: Locked tight. The keeper’s key must be somewhere near.',
-  doorOpen: 'Wren: The key turns. Cold salt air breathes out of the dark stair.',
-  doorOpenAgain: 'Wren: The stair waits. The lamp room is up there, dark.',
-  lampHigh: 'Wren: Too high to reach from here — the door first.',
-  lampDry: 'Wren: The lamp is dry as bone. It needs oil before it will burn.',
-  lampLit: 'Wren: Burn, little sun — burn!',
-  play: 'Wren: Key in hand, oil in hand — the lighthouse door next.',
-  pool: 'Wren: Starfish, whelks, and one very smug crab.',
-  won: 'Wren: The light sweeps the bay. The Meridian turns — safe.',
-  wrongUse: 'Wren: That won’t help here.',
-  hintBoat: 'Wren: Something by the water catches the light…',
-  hintOil: 'Wren: The lamp needs oil — and I saw a can down by the jetty.',
-  hintDoor: 'Wren: The door is open. Up the stair, to the lamp.',
-  hintLamp: 'Wren: The lamp is lit. Look at her go.',
-};
-
-export const PALETTE = {
-  skyTop: '#1d2440',
-  skyMid: '#4a3a5e',
-  skyLow: '#c96f3f',
-  sun: '#ffb347',
-  sunCore: '#ffe9a8',
-  cloud: '#e8c9a8',
-  seaFar: '#3d4a6b',
-  seaNear: '#232c47',
-  wave: '#8fa3c8',
-  foam: '#d9e4f2',
-  cliffGrass: '#4d6b3a',
-  cliffGrassDry: '#7d8a4a',
-  cliffRock: '#4a3b33',
-  cliffRockDark: '#332720',
-  sand: '#8a7a5c',
-  path: '#a8895f',
-  cottageWall: '#e6d3a8',
-  cottageRoof: '#8a4a38',
-  cottageWindow: '#ffd27a',
-  towerWhite: '#f2e8d5',
-  towerRed: '#b34a3c',
-  towerDark: '#5c3a34',
+// Dusk palette — indigo sky melting into a low orange sun.
+export const COLORS = {
+  skyTop: '#2b2350',
+  skyMid: '#6b4a7d',
+  skyLow: '#e07a4a',
+  horizonGlow: '#f2a65e',
+  sunCore: '#ffd98a',
+  sunRim: '#ff9d5c',
+  seaDeep: '#274b63',
+  seaShallow: '#3f7d8c',
+  seaGlint: '#f2a65e',
+  sand: '#c9a06b',
+  sandDark: '#a87f4e',
+  path: '#d9b47e',
+  grass: '#5d7a4a',
+  cottageWall: '#e8dcc3',
+  cottageRoof: '#8a4a3a',
+  cottageGlow: '#ffd98a',
+  jettyWood: '#6e4f30',
+  jettyWoodDark: '#54391f',
+  boatHull: '#7a3b2e',
+  boatTrim: '#e8dcc3',
+  towerWhite: '#f2ead8',
+  towerRed: '#a83c2e',
+  towerRoof: '#3a3348',
   lampGlass: '#ffe9a8',
-  lampDark: '#2c3242',
-  wood: '#6b4a2f',
-  woodLight: '#8a6a42',
-  boatHull: '#7a4a3a',
-  boatTrim: '#e8d3a8',
-  wrenCloak: '#2e5f6b',
-  wrenCloakDark: '#1e4250',
-  wrenHair: '#a34d2e',
-  wrenSkin: '#e8b98d',
-  wrenScarf: '#c65a3a',
-  gold: '#f2c94c',
-  goldDim: '#a8842e',
-  panel: 'rgba(16, 20, 34, 0.88)',
-  panelEdge: '#f2c94c',
-  text: '#f4ead2',
-  muted: '#b9ac8d',
-  danger: '#e5534b',
+  wrenCloak: '#2e6f6a',
+  wrenCloakDark: '#20504c',
+  wrenSkin: '#f2c9a0',
+  wrenHair: '#4a2f1d',
+  wrenScarf: '#c0392b',
+  ring: '#ffe9a8',
+  ringDim: 'rgba(255,233,168,0.55)',
+  panel: 'rgba(20,16,38,0.88)',
+  panelSolid: '#17122e',
+  ink: '#f2ead8',
+  inkDim: '#c9bfa5',
+  accent: '#ffd98a',
 };
 
-export const FONT = 'Georgia, "Times New Roman", serif';
-export const UI_FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+// Hotspots: what the player can click, where they sit, how big their ring is.
+// The lamp hangs high in the tower, the door at its foot; the boat and the
+// oil can ride the jetty; the tide pool is only for looking.
+export const HOTSPOTS = [
+  { id: 'lamp', label: 'The lamp', x: 905, y: 128, r: 34 },
+  { id: 'boat', label: 'Old rowboat', x: 655, y: 548, r: 36 },
+  { id: 'oil', label: 'Oil can', x: 470, y: 522, r: 30 },
+  { id: 'door', label: 'Lighthouse door', x: 905, y: 566, r: 34 },
+  { id: 'pool', label: 'Tide pool', x: 300, y: 615, r: 34 },
+];
 
-/** Where the best (fastest) lighting is kept between visits (this browser only). */
-export const BEST_KEY = 'lantern-of-lowtide.best-seconds';
+// Inventory: two slots in the bottom bar; slot 0 is the key, slot 1 the oil.
+export const INVENTORY = [
+  { id: 'key', label: 'Brass key', x: 116, y: 664, w: 80, h: 48 },
+  { id: 'oil', label: 'Oil can', x: 204, y: 664, w: 80, h: 48 },
+];
+
+// Where Wren starts, how fast she walks, how tall she stands.
+export const WREN = {
+  startX: 560,
+  startY: 610,
+  speed: 260, // px per second
+  height: 74,
+  // She never walks into the sea or off the path's edge.
+  minX: 60,
+  maxX: 1220,
+  minY: 560,
+  maxY: 640,
+};
+
+// The ship Meridian creeps from open water toward the rocks while the
+// clock runs; when the lamp lights she turns for open water instead.
+export const SHIP = {
+  startX: 620,
+  startY: 428,
+  rocksX: 1010,
+  speed: 9, // px per second toward the rocks
+};
+
+// Dialogue: what Wren says, and the hint she thinks aloud when idle.
+export const LINES = {
+  intro:
+    'The Meridian is coming in too close — and the lamp is dark. Eight minutes till the storm hits.',
+  takeKey: 'The brass key, right where Old Tam left it. The lighthouse door next.',
+  takeOil: 'Oil can, full to the brim. The lamp will drink well tonight.',
+  boatEmpty: 'Nothing left in the boat but a bailer and old rope.',
+  oilEmpty: 'Nothing left on the jetty but seaweed and gull prints.',
+  doorLocked:
+    'Locked fast. The key has to be out here somewhere — the old rowboat, maybe.',
+  doorWrongItem: 'Oil will not turn this lock. It wants the brass key.',
+  doorOpen: 'The lock gives with a clunk! Up the stairs — the lamp room waits.',
+  doorAlreadyOpen: 'The door stands open. The lamp room is up the stairs.',
+  lampTooHigh: 'Too high to reach from here — the door first.',
+  lampDry: 'The lamp is dry as bone. It needs oil before it will catch.',
+  lampLight: 'Burn, little sun — burn!',
+  pool: [
+    'A starfish, two whelks, and one very smug crab.',
+    'The crab waves a claw. I wave back. Fair is fair.',
+    'Low tide leaves the best treasures.',
+  ],
+  walkTo: 'On my way.',
+  win: 'The beam is out! The Meridian sees it — she is turning away!',
+  lose: 'The storm took the Meridian… The light came too late.',
+};
+
+export const HINTS = {
+  needKey: 'The rowboat first — Tam always hid the key there.',
+  needOil: 'Oil for the lamp — check the jetty, by the old rowboat.',
+  needDoor: 'Key in hand, oil in hand — the lighthouse door next.',
+  needLamp: 'The door is open. The lamp is waiting, up the stairs.',
+};
+
+// How long Wren stands still before she thinks aloud.
+export const IDLE_HINT_SECONDS = 14;
+
+// Win ranks, by how much storm time is left when the lamp catches.
+export const RANKS = [
+  { minLeft: 300, name: 'MASTER KEEPER' },
+  { minLeft: 120, name: 'KEEPER OF THE LIGHT' },
+  { minLeft: 30, name: 'LAMP LIGHTER' },
+  { minLeft: 0, name: 'APPRENTICE' },
+];
+
+export function rankFor(secondsLeft) {
+  for (const r of RANKS) if (secondsLeft >= r.minLeft) return r.name;
+  return 'APPRENTICE';
+}
+
+// The four deterministic screenshot scenes (?shot=…&seed=7).
+export const SHOTS = {
+  start: {
+    screen: 'title',
+    dialogue: LINES.intro,
+  },
+  play: {
+    screen: 'play',
+    keyTaken: true,
+    oilTaken: true,
+    inventory: ['key', 'oil'],
+    selected: 'key',
+    timeLeft: 412,
+    dialogue: HINTS.needDoor,
+    wrenX: 700,
+    wrenY: 600,
+  },
+  puzzle: {
+    screen: 'play',
+    keyTaken: true,
+    oilTaken: true,
+    doorOpen: true,
+    inventory: ['key', 'oil'],
+    selected: 'oil',
+    timeLeft: 240,
+    dialogue: LINES.lampLight,
+    climbing: 0.45,
+  },
+  end: {
+    screen: 'won',
+    keyTaken: true,
+    oilTaken: true,
+    doorOpen: true,
+    lampLit: true,
+    inventory: ['key', 'oil'],
+    timeLeft: 182,
+    clicks: 9,
+    elapsed: 298,
+    dialogue: LINES.win,
+    shipTurned: true,
+  },
+};
