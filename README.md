@@ -1,8 +1,8 @@
 # Wren & the Lantern of Lowtide — a point and click game
 
 [![make.fun · best-point-and-click-game-20261206-2000](https://make.fun/badge/best-point-and-click-game-20261206-2000.svg)](https://make.fun/bounty/best-point-and-click-game-20261206-2000?utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000)
-[![rank](https://make.fun/badge/best-point-and-click-game-20261206-2000/jibulbulish/point-and-click-20261207/rank.svg)](https://make.fun/bounty/best-point-and-click-game-20261206-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000)
-[![reward](https://make.fun/badge/best-point-and-click-game-20261206-2000/jibulbulish/point-and-click-20261207/reward.svg)](https://make.fun/bounty/best-point-and-click-game-20261206-2000?utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000)
+[![rank](https://make.fun/badge/best-point-and-click-game-20261206-2000/jibulbulish/point-and-click-20261207-v2/rank.svg)](https://make.fun/bounty/best-point-and-click-game-20261206-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000)
+[![reward](https://make.fun/badge/best-point-and-click-game-20261206-2000/jibulbulish/point-and-click-20261207-v2/reward.svg)](https://make.fun/bounty/best-point-and-click-game-20261206-2000?utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000)
 
 An original point and click adventure for make.fun's **best point and click game** bounty. Wren, the keeper's apprentice, must relight the lighthouse lamp before the ship *Meridian* founders on the rocks — find the spare key in the old rowboat, fetch the oil can from the jetty, unlock the lighthouse door, and climb to the lamp before the 8:00 storm clock runs out. No libraries, no network requests: plain canvas and ES modules under `game/`, all art drawn in code, all sound synthesised.
 
